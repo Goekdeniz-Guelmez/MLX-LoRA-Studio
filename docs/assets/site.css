@@ -17,6 +17,9 @@
 html {
   scroll-behavior: smooth;
   background: var(--paper);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: rgb(223 99 58 / 14%);
 }
 
 body {
@@ -118,18 +121,9 @@ a:hover {
   padding: 0;
 }
 
-.sidebar-nav > ul > li {
-  margin: 0;
-}
-
-.sidebar-nav > ul + ul {
-  margin-top: 13px;
-}
-
-.sidebar-nav > ul > li > p,
-.sidebar-nav > ul > li > strong {
+.sidebar-nav > p {
   display: block;
-  margin: 0 9px 5px;
+  margin: 13px 9px 5px;
   color: var(--soft-muted);
   font-size: 10px;
   font-weight: 700;
@@ -194,38 +188,49 @@ a:hover {
   transition: left 360ms cubic-bezier(.2, .75, .2, 1), filter 300ms ease;
 }
 
+.sidebar-toggle,
+body.close .sidebar-toggle {
+  position: fixed;
+  z-index: 22;
+  bottom: 18px;
+  left: 18px;
+  display: flex;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: rgb(250 248 241 / 88%);
+  box-shadow: 0 8px 24px rgb(36 29 22 / 12%);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+.sidebar-toggle span {
+  background-color: var(--accent);
+}
+
+/* Docsify flips `body.close` at 768px: above it means "sidebar hidden", below it means "drawer open". */
 @media (min-width: 769px) {
   .sidebar-toggle {
     display: none;
   }
 
   body.close .sidebar-toggle {
-    position: fixed;
-    z-index: 22;
-    bottom: 18px;
-    left: 18px;
     display: flex;
-    width: 44px;
-    height: 44px;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--line);
-    border-radius: 50%;
-    background: rgb(250 248 241 / 88%);
-    box-shadow: 0 8px 24px rgb(36 29 22 / 12%);
-    -webkit-backdrop-filter: blur(16px);
-    backdrop-filter: blur(16px);
   }
-}
 
-body.close .sidebar {
-  opacity: 0;
-  filter: blur(8px);
-  pointer-events: none;
-}
+  body.close .sidebar {
+    opacity: 0;
+    filter: blur(8px);
+    pointer-events: none;
+  }
 
-body.close .app-nav {
-  left: 0;
+  body.close .app-nav {
+    left: 0;
+  }
 }
 
 .app-nav {
@@ -289,10 +294,12 @@ body.close .app-nav {
   background: var(--accent);
 }
 
-.app-nav .nav-download:hover {
-  border-color: var(--ink);
-  color: var(--surface);
-  background: var(--ink);
+@media (hover: hover) {
+  .app-nav .nav-download:hover {
+    border-color: var(--ink);
+    color: var(--surface);
+    background: var(--ink);
+  }
 }
 
 .markdown-section {
@@ -519,9 +526,11 @@ body.close .app-nav {
   background: var(--accent);
 }
 
-.button--primary:hover {
-  color: var(--surface) !important;
-  background: var(--ink);
+@media (hover: hover) {
+  .button--primary:hover {
+    color: var(--surface) !important;
+    background: var(--ink);
+  }
 }
 
 .button--quiet {
@@ -532,9 +541,11 @@ body.close .app-nav {
   background: transparent;
 }
 
-.button--quiet:hover {
-  border-bottom-color: var(--accent);
-  color: var(--accent-dark) !important;
+@media (hover: hover) {
+  .button--quiet:hover {
+    border-bottom-color: var(--accent);
+    color: var(--accent-dark) !important;
+  }
 }
 
 .hero__note {
@@ -743,8 +754,10 @@ body.close .app-nav {
   letter-spacing: .09em;
 }
 
-.method-path:hover {
-  border-top-color: var(--accent);
+@media (hover: hover) {
+  .method-path:hover {
+    border-top-color: var(--accent);
+  }
 }
 
 .method-path strong {
@@ -799,9 +812,11 @@ body.close .app-nav {
   color: var(--night-text) !important;
 }
 
-.quote-panel .button--quiet:hover {
-  border-bottom-color: var(--accent);
-  color: #f2b99b !important;
+@media (hover: hover) {
+  .quote-panel .button--quiet:hover {
+    border-bottom-color: var(--accent);
+    color: #f2b99b !important;
+  }
 }
 
 .page-footer {
@@ -846,6 +861,13 @@ body.close .app-nav {
     opacity: 1;
     filter: blur(0);
     transform: translateY(0);
+  }
+}
+
+@keyframes page-fade {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
   }
 }
 
@@ -894,30 +916,109 @@ body.close .app-nav {
   }
 }
 
+@media (pointer: coarse) {
+  /* iOS Safari zooms into inputs below 16px on focus. */
+  .search input {
+    font-size: 16px;
+  }
+
+  .sidebar-nav ul li a {
+    padding-top: 8px;
+    padding-bottom: 8px;
+    font-size: 13px;
+  }
+
+  .app-nav a {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .sidebar-toggle:hover .sidebar-toggle-button {
+    opacity: 1;
+  }
+
+  /* Animated blur over long, tall layers is expensive on iOS; keep the motion, drop the blur. */
+  .markdown-section {
+    animation-name: page-fade;
+  }
+
+  .reveal-ready {
+    filter: none;
+  }
+}
+
 @media (max-width: 768px) {
   .sidebar {
     top: 10px;
     bottom: 10px;
     left: 10px;
     width: min(86vw, 320px);
-    padding: 20px 14px 18px;
+    padding: 20px 14px 0;
     border-radius: 18px;
-    background: rgb(250 248 241 / 84%);
-  }
-
-  .sidebar-toggle {
-    z-index: 21;
-    background-color: transparent;
-  }
-
-  .sidebar-toggle span {
-    background-color: var(--accent);
+    background: rgb(250 248 241 / 94%);
+    visibility: hidden;
+    transform: translateX(calc(-100% - 24px));
+    transition:
+      transform 360ms cubic-bezier(.2, .75, .2, 1),
+      visibility 360ms;
   }
 
   body.close .sidebar {
+    visibility: visible;
+    transform: none;
+  }
+
+  body.close .content {
+    transform: none;
+  }
+
+  /* Inside `main` (vue.css makes it a stacking context) so it sits between the content and the drawer. */
+  main::after {
+    position: fixed;
+    z-index: 19;
+    inset: 0;
+    background: rgb(23 28 37 / 24%);
+    content: "";
     opacity: 0;
-    filter: blur(8px);
     pointer-events: none;
+    transition: opacity 300ms ease;
+  }
+
+  body.close main::after {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .sidebar-nav {
+    padding-bottom: 76px;
+    overscroll-behavior: contain;
+  }
+
+  .sidebar-nav > p {
+    margin-top: 18px;
+    font-size: 11px;
+  }
+
+  .sidebar-nav ul li a {
+    padding: 11px 10px;
+    font-size: 15px;
+  }
+
+  .sidebar-toggle span {
+    transition: transform 240ms ease, opacity 160ms ease;
+  }
+
+  body.close .sidebar-toggle span:nth-child(1) {
+    transform: translateY(6px) rotate(45deg);
+  }
+
+  body.close .sidebar-toggle span:nth-child(2) {
+    opacity: 0;
+  }
+
+  body.close .sidebar-toggle span:nth-child(3) {
+    transform: translateY(-6px) rotate(-45deg);
   }
 
   .app-nav {
@@ -929,23 +1030,14 @@ body.close .app-nav {
     padding-top: 0;
   }
 
-  .app-nav {
-    top: 10px;
-    right: 15px;
-    max-width: calc(100vw - 80px);
-    overflow-x: auto;
-    white-space: nowrap;
-    font-size: 9px;
-  }
-
   .markdown-section {
     padding: 54px 23px 70px;
   }
 
   .markdown-section .hero {
     gap: 28px;
-    margin: -54px -23px 0;
-    padding: 106px 23px 35px;
+    margin: 0 -23px;
+    padding: 10px 23px 35px;
   }
 
   .hero__eyebrow {

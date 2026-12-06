@@ -4,6 +4,11 @@
   var releasesUrl = "https://github.com/Goekdeniz-Guelmez/MLX-LoRA-Studio/releases/latest";
   var latestReleaseApi = "https://api.github.com/repos/Goekdeniz-Guelmez/MLX-LoRA-Studio/releases/latest";
   var reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Below this width docsify's `body.close` means "drawer open" (see site.css).
+  var drawerQuery = window.matchMedia("(max-width: 768px)");
+  // iPadOS reports itself as a Mac; touch points tell it apart.
+  var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
   function getLatestDmg() {
     if (!latestDmgPromise) {
@@ -28,7 +33,8 @@
 
   function configureLatestDownloads() {
     var links = document.querySelectorAll("[data-latest-dmg]");
-    if (!links.length) return;
+    // A DMG is useless on iOS; leave the links on the releases page instead of downloading it.
+    if (!links.length || isIOS) return;
 
     links.forEach(function (link) {
       if (link.dataset.downloadListener === "true") return;
@@ -59,8 +65,25 @@
     });
   }
 
+  function configureDrawer() {
+    var sidebar = document.querySelector(".sidebar");
+    if (!sidebar || sidebar.dataset.drawerListener === "true") return;
+    sidebar.dataset.drawerListener = "true";
+
+    // Docsify's own mobile handler closes the drawer on any tap, even on a label or empty space inside it.
+    sidebar.addEventListener("click", function (event) {
+      if (!event.target.closest("a")) event.stopPropagation();
+    });
+
+    // Close on a link tap or a tap outside; docsify only does this below 601px.
+    document.addEventListener("click", function () {
+      if (drawerQuery.matches) document.body.classList.remove("close");
+    });
+  }
+
   function enhance() {
     configureLatestDownloads();
+    configureDrawer();
 
     var items = document.querySelectorAll(
       ".hero__copy, .hero__visual, .home-section, .principle, .workflow, .audience, .method-path, .quote-panel, .showcase, .markdown-section > h1, .markdown-section > h2, .markdown-section > h3"
