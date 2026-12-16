@@ -171,8 +171,8 @@ final class PythonJobRunner {
         args += ["--dataset-path", config.datasetPath]
         if config.kind == .sft {
             args += ["--model", config.model]
-            args += ["--backend", config.backend.rawValue]
-            if !config.baseURL.isEmpty { args += ["--base-url", config.baseURL] }
+            args += ["--backend", config.backend.cliBackend]
+            args += Self.syntheticBaseURLArguments(for: config)
             if config.multiturn { args.append("--multiturn") }
             args += ["--max-turns", "\(config.maxTurns)"]
             args += ["--max-concurrent", "\(config.maxConcurrent)"]
@@ -183,8 +183,8 @@ final class PythonJobRunner {
         } else {
             args += ["--base-model", config.baseModel, "--teacher-model", config.teacherModel]
             args += ["--generation-target", config.dpoGenerationTarget.rawValue]
-            args += ["--backend", config.backend.rawValue]
-            if !config.baseURL.isEmpty { args += ["--base-url", config.baseURL] }
+            args += ["--backend", config.backend.cliBackend]
+            args += Self.syntheticBaseURLArguments(for: config)
             args += ["--max-concurrent", "\(config.maxConcurrent)"]
         }
         args += ["--output-dir", dataOutputURL.path]
@@ -221,14 +221,7 @@ final class PythonJobRunner {
         // touch the parent environment's `OPENAI_API_KEY` /
         // `OPENROUTER_API_KEY` / etc. — the user may have those set
         // globally for other tools and we don't want to interfere.
-        let resolvedKey = config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveKey = resolvedKey.isEmpty
-            ? (savedSyntheticAPIKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
-            : resolvedKey
-        var extraEnv: [String: String] = [:]
-        if !effectiveKey.isEmpty {
-            extraEnv["SYNTHETIC_OPENAI_API_KEY"] = effectiveKey
-        }
+        let extraEnv = Self.syntheticKeyEnvironment(for: config, savedKey: savedSyntheticAPIKey)
 
         return try await launch(
             pythonExecutable: pythonExecutable,
@@ -592,6 +585,30 @@ final class PythonJobRunner {
         isPaused = false
         startedAt = Date()
         return displayCommand
+    }
+
+    /// `--base-url` for the synthetic CLI. Backends mapped onto the
+    /// CLI's `openai` path (AI/ML API) always pass their base URL, so
+    /// an empty field never falls through to the CLI's OpenAI default.
+    /// `SYNTHETIC_OPENAI_API_KEY` for the synthetic CLI. The form value
+    /// wins over the saved Keychain key. Backends with a pinned
+    /// credential host (AI/ML API) only get the key when the base URL
+    /// points at that host.
+    static func syntheticKeyEnvironment(for config: SyntheticConfig, savedKey: String?) -> [String: String] {
+        let resolvedKey = config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveKey = resolvedKey.isEmpty
+            ? (savedKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+            : resolvedKey
+        guard !effectiveKey.isEmpty,
+              config.backend.allowsCredentials(forBaseURL: config.baseURL) else { return [:] }
+        return ["SYNTHETIC_OPENAI_API_KEY": effectiveKey]
+    }
+
+    static func syntheticBaseURLArguments(for config: SyntheticConfig) -> [String] {
+        let baseURL = config.baseURL.isEmpty && config.backend.cliBackend != config.backend.rawValue
+            ? config.backend.defaultBaseURL
+            : config.baseURL
+        return baseURL.isEmpty ? [] : ["--base-url", baseURL]
     }
 
     private static func resourceGuardMemoryFractionString(percent: Int) -> String {

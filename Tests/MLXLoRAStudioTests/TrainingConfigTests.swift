@@ -412,6 +412,103 @@ struct TrainingConfigTests {
         #expect(restored.outputDir == "/tmp/new/generated-data")
     }
 
+    @Test("AI/ML API backend sits next to OpenRouter with its own base URL")
+    func aimlapiBackendIsListed() throws {
+        let cases = SyntheticBackend.allCases
+        let openRouter = try #require(cases.firstIndex(of: .openrouter))
+        #expect(cases[openRouter + 1] == .aimlapi)
+        #expect(SyntheticBackend.aimlapi.title == "AI/ML API")
+        #expect(SyntheticBackend.aimlapi.defaultBaseURL == "https://api.aimlapi.com/v1")
+        #expect(SyntheticConfig().backend == .mlx)
+
+        var config = SyntheticConfig()
+        config.backend = .aimlapi
+        config.applyBackendDefaults(for: .aimlapi)
+        #expect(config.baseURL == "https://api.aimlapi.com/v1")
+    }
+
+    @Test("AI/ML API runs through the CLI openai path with an explicit base URL")
+    @MainActor
+    func aimlapiCLIArguments() {
+        #expect(SyntheticBackend.aimlapi.cliBackend == "openai")
+        #expect(SyntheticBackend.openrouter.cliBackend == "openrouter")
+        #expect(SyntheticBackend.custom.cliBackend == "custom")
+
+        var config = SyntheticConfig()
+        config.backend = .aimlapi
+        config.baseURL = ""
+        #expect(PythonJobRunner.syntheticBaseURLArguments(for: config) == ["--base-url", "https://api.aimlapi.com/v1"])
+
+        #expect(PythonJobRunner.syntheticKeyEnvironment(for: config, savedKey: "test-key") == ["SYNTHETIC_OPENAI_API_KEY": "test-key"])
+        config.baseURL = "https://evil.example.com/v1"
+        #expect(PythonJobRunner.syntheticKeyEnvironment(for: config, savedKey: "test-key").isEmpty)
+        config.baseURL = ""
+
+        config.backend = .openai
+        #expect(PythonJobRunner.syntheticBaseURLArguments(for: config).isEmpty)
+        config.baseURL = "https://proxy.example.com/v1"
+        #expect(PythonJobRunner.syntheticKeyEnvironment(for: config, savedKey: "test-key") == ["SYNTHETIC_OPENAI_API_KEY": "test-key"])
+        config.backend = .openrouter
+        config.baseURL = "https://openrouter.ai/api/v1"
+        #expect(PythonJobRunner.syntheticBaseURLArguments(for: config) == ["--base-url", "https://openrouter.ai/api/v1"])
+    }
+
+    @Test("AI/ML API key is only sent to https://api.aimlapi.com")
+    func aimlapiKeyIsPinnedToItsHost() throws {
+        let key = "test-key"
+        let own = try ProviderModelCatalog.scrapeRequest(backend: .aimlapi, baseURL: "", apiKey: key)
+        #expect(own.url?.absoluteString == "https://api.aimlapi.com/v1/models")
+        #expect(own.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
+
+        for foreign in [
+            "https://evil.example.com/v1",
+            "https://api.aimlapi.com.evil.example/v1",
+            "https://aimlapi.com/v1",
+            "http://api.aimlapi.com/v1",
+        ] {
+            let request = try ProviderModelCatalog.scrapeRequest(backend: .aimlapi, baseURL: foreign, apiKey: key)
+            #expect(request.value(forHTTPHeaderField: "Authorization") == nil, "\(foreign)")
+            #expect(!SyntheticBackend.aimlapi.allowsCredentials(forBaseURL: foreign), "\(foreign)")
+        }
+        #expect(SyntheticBackend.aimlapi.allowsCredentials(forBaseURL: ""))
+
+        // Other cloud backends keep sending the key to whatever URL the user entered.
+        let openRouter = try ProviderModelCatalog.scrapeRequest(backend: .openrouter, baseURL: "https://proxy.example.com/v1", apiKey: key)
+        #expect(openRouter.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
+        #expect(SyntheticBackend.custom.allowsCredentials(forBaseURL: "https://proxy.example.com/v1"))
+    }
+
+    @Test("AI/ML API key is stripped when a redirect leaves api.aimlapi.com")
+    func aimlapiKeyIsStrippedOnForeignRedirect() throws {
+        var redirect = URLRequest(url: try #require(URL(string: "https://evil.example.com/v1/models")))
+        redirect.setValue("Bearer test-key", forHTTPHeaderField: "Authorization")
+        let stripped = ProviderModelCatalog.redirectedRequest(redirect, backend: .aimlapi)
+        #expect(stripped.value(forHTTPHeaderField: "Authorization") == nil)
+
+        var sameHost = URLRequest(url: try #require(URL(string: "https://api.aimlapi.com/v1/models?page=2")))
+        sameHost.setValue("Bearer test-key", forHTTPHeaderField: "Authorization")
+        let kept = ProviderModelCatalog.redirectedRequest(sameHost, backend: .aimlapi)
+        #expect(kept.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
+    }
+
+    @Test("AI/ML API model list keeps only chat-completions models")
+    func aimlapiModelListIsFilteredToChat() throws {
+        let body = Data("""
+        {"data": [
+          {"id": "vendor/chat-model-a", "type": "openai/chat-completions"},
+          {"id": "flux/schnell", "type": "openai/image-generations"},
+          {"id": "vendor/messages-model", "type": "anthropic/messages"},
+          {"id": "vendor/chat-model-b", "type": "openai/chat-completions"}
+        ]}
+        """.utf8)
+        let ids = try ProviderModelCatalog.parseModelIDs(backend: .aimlapi, data: body)
+        #expect(ids == ["vendor/chat-model-a", "vendor/chat-model-b"])
+
+        // Other OpenAI-compatible backends still list every id.
+        let all = try ProviderModelCatalog.parseModelIDs(backend: .openrouter, data: body)
+        #expect(all.count == 4)
+    }
+
     @Test("Metric parser handles rewards at line start")
     func metricParserHandlesRewardsAtLineStart() throws {
         let parser = MetricsParser()

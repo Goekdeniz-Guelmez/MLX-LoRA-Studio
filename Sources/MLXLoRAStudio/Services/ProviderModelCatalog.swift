@@ -13,7 +13,7 @@ import Foundation
 /// shows up mid-run.
 ///
 /// We hit a small set of well-known endpoints. All the cloud
-/// providers we support (OpenAI, OpenRouter, oMLX, LM Studio,
+/// providers we support (OpenAI, OpenRouter, AI/ML API, oMLX, LM Studio,
 /// Custom) speak the OpenAI-compatible `GET {baseURL}/models`
 /// schema, which returns `{"data": [{"id": "…"}, …]}`. Ollama
 /// deliberately does NOT speak that schema at the OpenAI shim, so
@@ -72,12 +72,45 @@ enum ProviderModelCatalog {
         // the picker's menu only shows the user's typed value.
         if backend == .mlx { return [] }
 
+        let request = try scrapeRequest(backend: backend, baseURL: baseURL, apiKey: apiKey)
+        // Gateways with a pinned credential host get a task delegate
+        // that strips the bearer token if the server redirects to any
+        // other host. Every other backend keeps the default session
+        // behaviour unchanged.
+        let delegate: URLSessionTaskDelegate? = backend.credentialHost == nil
+            ? nil
+            : CredentialRedirectGuard(backend: backend)
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request, delegate: delegate)
+        } catch {
+            throw ScrapeError.requestFailed(underlying: error)
+        }
+        guard let http = response as? HTTPURLResponse else {
+            throw ScrapeError.malformedResponse
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw ScrapeError.httpStatus(http.statusCode)
+        }
+        return try parseModelIDs(backend: backend, data: data)
+    }
+
+    /// Build the `GET …/models` request the scraper sends, including
+    /// the auth header decision. Split out of `scrape` so the auth
+    /// policy can be checked without network access.
+    static func scrapeRequest(
+        backend: SyntheticBackend,
+        baseURL: String,
+        apiKey: String?
+    ) throws -> URLRequest {
         let resolvedURL = effectiveBaseURL(backend: backend, baseURL: baseURL)
         guard let endpoint = scrapeEndpoint(backend: backend, baseURL: resolvedURL) else {
             throw ScrapeError.invalidBaseURL
         }
         let trimmedKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let usesAuth = shouldAttachAuth(backend: backend, hasKey: !trimmedKey.isEmpty)
+        let usesAuth = shouldAttachAuth(backend: backend, hasKey: !trimmedKey.isEmpty, endpoint: endpoint)
 
         var request = URLRequest(url: endpoint)
         request.httpMethod = "GET"
@@ -90,21 +123,34 @@ enum ProviderModelCatalog {
             request.setValue("Bearer \(trimmedKey)", forHTTPHeaderField: "Authorization")
         }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return request
+    }
 
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await URLSession.shared.data(for: request)
-        } catch {
-            throw ScrapeError.requestFailed(underlying: error)
+    /// Strips `Authorization` from a redirected request whose target
+    /// is not the backend's pinned credential host.
+    static func redirectedRequest(_ request: URLRequest, backend: SyntheticBackend) -> URLRequest {
+        guard !backend.allowsCredentials(for: request.url) else { return request }
+        var stripped = request
+        stripped.setValue(nil, forHTTPHeaderField: "Authorization")
+        return stripped
+    }
+
+    private final class CredentialRedirectGuard: NSObject, URLSessionTaskDelegate {
+        let backend: SyntheticBackend
+
+        init(backend: SyntheticBackend) {
+            self.backend = backend
         }
-        guard let http = response as? HTTPURLResponse else {
-            throw ScrapeError.malformedResponse
+
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
+            completionHandler(ProviderModelCatalog.redirectedRequest(request, backend: backend))
         }
-        guard (200..<300).contains(http.statusCode) else {
-            throw ScrapeError.httpStatus(http.statusCode)
-        }
-        return try parseModelIDs(backend: backend, data: data)
     }
 
     // MARK: - URL helpers
@@ -177,12 +223,15 @@ enum ProviderModelCatalog {
     /// receive one — sending an `Authorization` header to a server
     /// that doesn't expect it has been known to make some local
     /// servers return 401s. The picker should only ever scrape
-    /// these with no auth header.
-    private static func shouldAttachAuth(backend: SyntheticBackend, hasKey: Bool) -> Bool {
+    /// these with no auth header. AI/ML API only receives its key
+    /// on `https://api.aimlapi.com`, even if the base URL was edited.
+    private static func shouldAttachAuth(backend: SyntheticBackend, hasKey: Bool, endpoint: URL) -> Bool {
         guard hasKey else { return false }
         switch backend {
         case .ollama, .lmstudio:
             return false
+        case .aimlapi:
+            return backend.allowsCredentials(for: endpoint)
         case .mlx, .openai, .openrouter, .omlx, .custom:
             return true
         }
@@ -196,7 +245,8 @@ enum ProviderModelCatalog {
     /// itself for fine-tunes) occasionally use a flat array. We
     /// keep the parsing tolerant so a future provider that returns
     /// one of these shapes "just works" without a code change.
-    private static func parseModelIDs(backend: SyntheticBackend, data: Data) throws -> [String] {
+    static func parseModelIDs(backend: SyntheticBackend, data: Data) throws -> [String] {
+        if backend == .aimlapi, let chat = try? decodeChatModels(from: data) { return chat }
         if let openAI = try? decodeOpenAIShape(from: data) { return openAI }
         if let ollama = try? decodeOllamaShape(from: data) { return ollama }
         if let flat = try? decodeFlatShape(from: data) { return flat }
@@ -206,6 +256,31 @@ enum ProviderModelCatalog {
     private struct OpenAIResponse: Decodable {
         let data: [Entry]?
         struct Entry: Decodable { let id: String? }
+    }
+
+    /// AI/ML API lists every model it serves (chat, image, video,
+    /// speech, embeddings) and tags each entry with a `type`. The
+    /// synthetic generator only speaks chat completions, so keep the
+    /// `openai/chat-completions` entries.
+    private struct TypedModelsResponse: Decodable {
+        let data: [Entry]?
+        struct Entry: Decodable {
+            let id: String?
+            let type: String?
+        }
+    }
+
+    private static func decodeChatModels(from data: Data) throws -> [String] {
+        let decoded = try JSONDecoder().decode(TypedModelsResponse.self, from: data)
+        let entries = decoded.data ?? []
+        // Without type tags (e.g. an older catalog) fall back to the
+        // generic OpenAI parser instead of returning an empty list.
+        guard entries.contains(where: { $0.type != nil }) else { throw ScrapeError.malformedResponse }
+        let ids = entries
+            .filter { $0.type == "openai/chat-completions" }
+            .compactMap { $0.id?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard !ids.isEmpty else { throw ScrapeError.malformedResponse }
+        return deduped(ids)
     }
 
     private struct OllamaResponse: Decodable {

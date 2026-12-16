@@ -452,6 +452,7 @@ enum SyntheticBackend: String, CaseIterable, Identifiable {
     case mlx
     case openai
     case openrouter
+    case aimlapi
     case ollama
     case lmstudio
     case omlx
@@ -464,6 +465,7 @@ enum SyntheticBackend: String, CaseIterable, Identifiable {
         case .mlx: "MLX local"
         case .openai: "OpenAI"
         case .openrouter: "OpenRouter"
+        case .aimlapi: "AI/ML API"
         case .ollama: "Ollama"
         case .lmstudio: "LM Studio"
         case .omlx: "oMLX"
@@ -476,6 +478,7 @@ enum SyntheticBackend: String, CaseIterable, Identifiable {
         case .mlx: ""
         case .openai: "https://api.openai.com/v1"
         case .openrouter: "https://openrouter.ai/api/v1"
+        case .aimlapi: "https://api.aimlapi.com/v1"
         case .ollama: "http://localhost:11434/v1"
         case .lmstudio: "http://localhost:1234/v1"
         case .omlx: "http://localhost:8060/v1"
@@ -489,6 +492,49 @@ enum SyntheticBackend: String, CaseIterable, Identifiable {
     // live-scrapes the provider's `/models` endpoint (or Ollama's
     // `/api/tags`) via `ProviderModelCatalog`, so the dropdown
     // always reflects what the provider actually has right now.
+
+    /// Value passed to the `mlx_lm_lora` synthetic CLI as `--backend`.
+    /// AI/ML API is a plain OpenAI-compatible endpoint, so the CLI
+    /// drives it through its existing `openai` path with an explicit
+    /// `--base-url`; no new backend value is needed on the Python side.
+    var cliBackend: String {
+        switch self {
+        case .aimlapi: "openai"
+        default: rawValue
+        }
+    }
+
+    /// Hosted gateways whose API key must only ever be sent to their
+    /// own host. Returns nil for backends that keep the existing
+    /// behaviour (the key goes to whatever base URL the user entered).
+    var credentialHost: String? {
+        switch self {
+        case .aimlapi: "api.aimlapi.com"
+        default: nil
+        }
+    }
+
+    /// Whether the saved API key may be sent to `baseURL`. For backends
+    /// with a `credentialHost` this requires https and an exact host
+    /// match, so editing the base URL to another host never leaks the
+    /// key. An empty base URL resolves to `defaultBaseURL`.
+    func allowsCredentials(forBaseURL baseURL: String) -> Bool {
+        guard let host = credentialHost else { return true }
+        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolved = trimmed.isEmpty ? defaultBaseURL : trimmed
+        return Self.isCredentialURL(URL(string: resolved), host: host)
+    }
+
+    /// Whether `url` is an https URL on exactly `credentialHost`.
+    func allowsCredentials(for url: URL?) -> Bool {
+        guard let host = credentialHost else { return true }
+        return Self.isCredentialURL(url, host: host)
+    }
+
+    private static func isCredentialURL(_ url: URL?, host: String) -> Bool {
+        guard let url, url.scheme?.lowercased() == "https" else { return false }
+        return url.host?.lowercased() == host
+    }
 }
 
 struct CustomProvider: Codable, Equatable, Identifiable {
