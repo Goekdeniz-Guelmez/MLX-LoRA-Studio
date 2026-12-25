@@ -237,7 +237,7 @@ private struct SyntheticSourceSection: View {
                 } else {
                     NumberField("Concurrent", value: $config.maxConcurrent)
                 }
-                Text("In-flight API requests for \(config.backend.title). This is the parallelism knob for every non-MLX backend (OpenAI / OpenRouter / Ollama / LM Studio / oMLX / Custom) — Batch below is ignored for all of them and only affects the local MLX backend.")
+                Text("In-flight API requests for \(config.backend.title). This is the parallelism knob for every non-MLX backend (OpenAI / OpenRouter / AI/ML API / Ollama / LM Studio / oMLX / Custom) — Batch below is ignored for all of them and only affects the local MLX backend.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -756,7 +756,7 @@ private struct SyntheticSamplingSection: View {
         if config.backend == .mlx {
             return "Batch is the parallelism knob for the local MLX generator. The Concurrent field in Source is hidden for MLX and only appears for the non-MLX backends below."
         }
-        return "Batch is ignored for \(config.backend.title) — and for every other non-MLX backend too (OpenAI / OpenRouter / Ollama / LM Studio / oMLX / Custom all use the same OpenAI-compatible path). Batch only affects the local MLX backend. Use the Concurrent field in Source above to control parallelism for this provider."
+        return "Batch is ignored for \(config.backend.title) — and for every other non-MLX backend too (OpenAI / OpenRouter / AI/ML API / Ollama / LM Studio / oMLX / Custom all use the same OpenAI-compatible path). Batch only affects the local MLX backend. Use the Concurrent field in Source above to control parallelism for this provider."
     }
 }
 
